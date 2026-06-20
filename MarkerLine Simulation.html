@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>MarkerLine v1.0 — Ink Marker Production Line</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#050A14;color:#F1F5F9;font-family:'Segoe UI',Arial,sans-serif}
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-track{background:#0A0F1A}
+::-webkit-scrollbar-thumb{background:#1E293B;border-radius:4px}
+#app{min-height:100vh;padding:18px 22px}
+
+/* animations */
+@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.spin{display:inline-block;animation:spin 1s linear infinite}
+@keyframes fault-pulse{0%,100%{box-shadow:0 0 10px #EF444422}50%{box-shadow:0 0 32px #EF4444aa}}
+.fault-pulse{animation:fault-pulse 1.5s ease-in-out infinite}
+@keyframes fadein{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
+.fadein{animation:fadein .25s ease}
+
+/* layout helpers */
+.flex{display:flex}.flex-col{flex-direction:column}.items-center{align-items:center}
+.justify-between{justify-content:space-between}.gap-8{gap:8px}.gap-10{gap:10px}
+.gap-12{gap:12px}.flex-wrap{flex-wrap:wrap}.flex-1{flex:1}
+
+/* stage cards */
+.stages{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.stage-card{flex:1;min-width:160px;border-radius:10px;padding:16px 15px;position:relative;overflow:hidden;transition:border .3s,box-shadow .3s,background .3s}
+
+/* main grid */
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:14px}
+.panel{background:#0A0F1A;border:1px solid #1E293B;border-radius:10px;padding:14px}
+.label-sm{color:#64748B;font-size:10px;text-transform:uppercase;letter-spacing:1px;margin-bottom:10px}
+
+/* buttons */
+button{font-family:inherit;cursor:pointer;transition:all .2s;border:none;border-radius:6px;font-weight:700;font-size:13px;letter-spacing:.5px;padding:10px 0;width:100%}
+button:disabled{cursor:not-allowed}
+.btn-start{background:#15803D;color:white}
+.btn-start:disabled{background:#052E16;color:#4ADE8055}
+.btn-stop{background:#B91C1C;color:white}
+.btn-stop:disabled{background:#1C1917;color:#57534E}
+.btn-reset{background:#1E293B;color:#94A3B8;border:1px solid #334155!important}
+
+/* log */
+.log-box{max-height:155px;overflow-y:auto}
+.log-row{display:flex;gap:10px;padding:3px 0;border-bottom:1px solid #0F172A;font-size:11px;font-family:'Courier New',monospace}
+
+/* kpi */
+.kpi-row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #0F172A}
+.kpi-label{color:#64748B;font-size:12px}
+.kpi-val{font-weight:700;font-size:14px;font-family:monospace}
+
+/* chart */
+.chart-box{background:#0A0F1A;border:1px solid #1E293B;border-radius:8px;padding:10px 12px}
+.chart-label{color:#64748B;font-size:10px;text-transform:uppercase;letter-spacing:1px;margin-bottom:2px}
+.chart-value{font-weight:700;font-size:20px;font-family:monospace;margin-bottom:4px}
+
+/* defect tag */
+.defect-tag{margin-top:8px;padding:4px 7px;background:#1C0B0B;border:1px solid #EF444433;border-radius:5px;color:#FCA5A5;font-size:10px}
+
+/* progress bar */
+.prog-track{background:#1E293B;border-radius:3px;height:4px;overflow:hidden}
+.prog-fill{height:100%;border-radius:3px;transition:width .1s linear}
+
+/* status badge */
+.badge{padding:4px 14px;border-radius:4px;font-family:'Courier New',monospace;font-size:13px;font-weight:700;letter-spacing:1px;white-space:nowrap}
+
+/* fault banner */
+.fault-banner{background:#1C0B0B;border:1px solid #EF4444;border-radius:8px;padding:11px 16px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ack-btn{background:#EF4444;color:white;border:none;border-radius:6px;padding:8px 16px;cursor:pointer;font-weight:700;font-size:12px;white-space:nowrap;flex-shrink:0;font-family:inherit}
+
+@media(max-width:700px){.grid3{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// ═══════════════════════════════════════════════════════════════════
+//  MarkerLine v1.0 — Vanilla JS Production Line Simulation
+//  SRH Advanced Programming Project — June 2026
+//  Zero dependencies — works completely offline
+// ═══════════════════════════════════════════════════════════════════
+
+// ── CONSTANTS ──────────────────────────────────────────────────────
+const STAGES = [
+  { id:1, name:"Stage 1", label:"Tip Assembly",  icon:"✏️",
+    desc:"Felt tip cut & pressed into nib housing",
+    color:"#3B82F6",
+    defects:["Tip misaligned","Tip too short","Nib crack detected"],
+    ms:1800 },
+  { id:2, name:"Stage 2", label:"Ink Fill",       icon:"🖋️",
+    desc:"Ink cartridge filled and sealed",
+    color:"#8B5CF6",
+    defects:["Underfill detected","Seal leak","Wrong ink viscosity"],
+    ms:2200 },
+  { id:3, name:"Stage 3", label:"Body Assembly",  icon:"🔧",
+    desc:"Barrel assembled around ink cartridge",
+    color:"#F59E0B",
+    defects:["Body crack","Cartridge loose","Barrel diameter out of spec"],
+    ms:1600 },
+  { id:4, name:"Stage 4", label:"Cap & QC",       icon:"✅",
+    desc:"Cap fitted and final quality check",
+    color:"#10B981",
+    defects:["Cap loose","Cap missing","QC dimension fail"],
+    ms:1400 },
+];
+
+const DEFECT_RATE = 0.12;
+const MAX_HIST    = 60;
+const S = { IDLE:"IDLE", RUNNING:"RUNNING", FAULTED:"FAULTED", STOPPED:"STOPPED" };
+
+// ── STATE ──────────────────────────────────────────────────────────
+const state = {
+  status:       S.IDLE,
+  activeStage:  null,
+  progress:     0,
+  completed:    new Set(),
+  defects:      {},
+  totalProd:    0,
+  totalDef:     0,
+  curProd:      0,
+  tempH:        [22],
+  throughH:     [0],
+  defRateH:     [0],
+  log:          [],
+  fault:        null,
+};
+
+// ── HELPERS ────────────────────────────────────────────────────────
+const rnd    = (a,b)  => Math.random()*(b-a)+a;
+const pad2   = n      => String(n).padStart(2,"0");
+const ts     = ()     => { const d=new Date(); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };
+const appendH= (arr,v)=> [...arr.slice(-(MAX_HIST-1)), v];
+
+function runStage(i) {
+  const st = STAGES[i];
+  const bad = Math.random() < DEFECT_RATE;
+  return {
+    passed:  !bad,
+    reason:  bad ? st.defects[Math.floor(Math.random()*st.defects.length)] : null,
+    temp:    parseFloat(rnd(18,35).toFixed(1)),
+    cycleMs: st.ms + Math.floor(rnd(-200,300)),
+  };
+}
+
+function pushLog(msg, type="info") {
+  state.log.unshift({ time:ts(), msg, type });
+  if (state.log.length > 80) state.log.length = 80;
+}
+
+function resetCycleState() {
+  state.activeStage = null;
+  state.progress    = 0;
+  state.completed   = new Set();
+  state.defects     = {};
+  state.fault       = null;
+}
+
+// ── PRODUCTION CYCLE ───────────────────────────────────────────────
+async function runCycle() {
+  while (true) {
+    if (state.status !== S.RUNNING) return;
+
+    state.curProd = state.totalProd + 1;
+    pushLog(`▶ Product #${state.curProd} — cycle started`, "system");
+    render();
+
+    for (let i = 0; i < STAGES.length; i++) {
+      if (state.status !== S.RUNNING) return;
+
+      const stage = STAGES[i];
+      state.activeStage = i;
+      state.progress    = 0;
+      state.completed.delete(i);
+
+      const result = runStage(i);
+      const steps  = 40;
+      const stepMs = stage.ms / steps;
+
+      for (let s = 0; s <= steps; s++) {
+        if (state.status !== S.RUNNING) return;
+        state.progress = Math.round((s/steps)*100);
+        state.tempH    = appendH(state.tempH, parseFloat((result.temp+rnd(-0.5,0.5)).toFixed(1)));
+        render();
+        await new Promise(r => setTimeout(r, stepMs));
+      }
+
+      if (!result.passed) {
+        state.defects[i] = result.reason;
+        state.fault      = { stage: stage.label, reason: result.reason };
+        pushLog(`✗ [${stage.label}] DEFECT: ${result.reason}`, "defect");
+        state.status      = S.FAULTED;
+        state.totalProd  += 1;
+        state.totalDef   += 1;
+        state.throughH    = appendH(state.throughH,  state.totalProd);
+        state.defRateH    = appendH(state.defRateH,  (state.totalDef/state.totalProd)*100);
+        render();
+        return;
+      } else {
+        pushLog(`✓ [${stage.label}] passed`, "pass");
+        state.completed.add(i);
+        render();
+      }
+    }
+
+    // all passed
+    state.activeStage = null;
+    state.totalProd  += 1;
+    state.throughH    = appendH(state.throughH, state.totalProd);
+    const rate        = state.totalProd > 0 ? (state.totalDef/state.totalProd)*100 : 0;
+    state.defRateH    = appendH(state.defRateH, rate);
+    pushLog(`✅ Product #${state.curProd} — COMPLETE & PASSED`, "pass");
+    render();
+
+    await new Promise(r => setTimeout(r, 600));
+  }
+}
+
+// ── HANDLERS ───────────────────────────────────────────────────────
+function handleStart() {
+  if (state.status === S.RUNNING) return;
+  resetCycleState();
+  state.status = S.RUNNING;
+  pushLog("🟢 Production line STARTED", "system");
+  render();
+  setTimeout(() => runCycle(), 200);
+}
+function handleStop() {
+  state.status      = S.STOPPED;
+  state.activeStage = null;
+  state.progress    = 0;
+  pushLog("🔴 Production line STOPPED by operator", "system");
+  render();
+}
+function handleReset() {
+  state.status   = S.IDLE;
+  state.totalProd= 0;
+  state.totalDef = 0;
+  state.curProd  = 0;
+  state.tempH    = [22];
+  state.throughH = [0];
+  state.defRateH = [0];
+  resetCycleState();
+  pushLog("🔁 System RESET", "system");
+  render();
+}
+function handleAck() {
+  if (state.status !== S.FAULTED) return;
+  state.status    = S.RUNNING;
+  state.fault     = null;
+  state.defects   = {};
+  state.completed = new Set();
+  state.activeStage = null;
+  pushLog("⚡ Fault acknowledged — restarting cycle", "system");
+  render();
+  setTimeout(() => runCycle(), 400);
+}
+
+// ── SPARKLINE SVG ──────────────────────────────────────────────────
+function sparkline(data, color, W=200, H=52) {
+  const max = Math.max(...data, 1);
+  const min = Math.min(...data, 0);
+  const rng = max - min || 1;
+  let pts;
+  if (data.length < 2) {
+    pts = `0,${H/2} ${W},${H/2}`;
+  } else {
+    pts = data.map((v,i) => {
+      const x = (i/(data.length-1))*W;
+      const y = H - ((v-min)/rng)*(H-8) - 2;
+      return `${x},${y}`;
+    }).join(" ");
+  }
+  const id = `g${color.replace('#','')}`;
+  return `<svg width="${W}" height="${H}" style="display:block;overflow:visible">
+    <defs>
+      <linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${color}" stop-opacity="0.28"/>
+        <stop offset="100%" stop-color="${color}" stop-opacity="0.02"/>
+      </linearGradient>
+    </defs>
+    <polyline fill="url(#${id})" stroke="none" points="0,${H} ${pts} ${W},${H}"/>
+    <polyline fill="none" stroke="${color}" stroke-width="1.8" points="${pts}" opacity="0.9" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+// ── RENDER HELPERS ─────────────────────────────────────────────────
+function badgeHTML(status) {
+  const M = {
+    IDLE:    { bg:"#1E293B", c:"#94A3B8", lbl:"● IDLE"     },
+    RUNNING: { bg:"#052E16", c:"#4ADE80", lbl:"▶ RUNNING"  },
+    FAULTED: { bg:"#3B0764", c:"#F472B6", lbl:"⚠ FAULTED" },
+    STOPPED: { bg:"#1C1917", c:"#FB923C", lbl:"■ STOPPED"  },
+  }[status];
+  return `<span class="badge" style="background:${M.bg};color:${M.c};border:1px solid ${M.c}44">${M.lbl}</span>`;
+}
+
+function stageCardHTML(st, i) {
+  const active    = state.activeStage === i;
+  const completed = state.completed.has(i);
+  const defect    = state.defects[i] || null;
+  const prog      = active ? state.progress : (completed ? 100 : 0);
+
+  const border = defect    ? "2px solid #EF4444"
+    : active               ? `2px solid ${st.color}`
+    : completed            ? "2px solid #22C55E55"
+    :                        "2px solid #1E293B";
+  const bg     = active    ? "#0F172A" : "#0A0F1A";
+  const topBar = defect    ? "#EF4444"
+    : active               ? st.color
+    : completed            ? "#22C55E" : "#1E293B";
+  const shadow = active    ? `0 0 22px ${st.color}44` : "none";
+
+  const icon = defect    ? `<span style="color:#EF4444;font-size:17px">✗</span>`
+    : completed           ? `<span style="color:#22C55E;font-size:17px">✓</span>`
+    : active              ? `<span class="spin" style="color:${st.color};font-size:17px">⟳</span>`
+    :                       "";
+
+  const defTag = defect
+    ? `<div class="defect-tag">⚠ ${defect}</div>` : "";
+
+  const progColor = defect ? "#EF4444" : st.color;
+
+  return `
+  <div class="stage-card" style="background:${bg};border:${border};box-shadow:${shadow}">
+    <div style="position:absolute;top:0;left:0;right:0;height:3px;background:${topBar};transition:background .3s"></div>
+    <div class="flex items-center gap-8" style="margin-bottom:6px">
+      <span style="font-size:21px">${st.icon}</span>
+      <div style="flex:1;min-width:0">
+        <div style="color:#64748B;font-size:10px;text-transform:uppercase;letter-spacing:1px">${st.name}</div>
+        <div style="color:#F1F5F9;font-weight:700;font-size:14px;white-space:nowrap">${st.label}</div>
+      </div>
+      <div style="flex-shrink:0">${icon}</div>
+    </div>
+    <div style="color:#475569;font-size:10px;margin-bottom:9px">${st.desc}</div>
+    <div class="prog-track">
+      <div class="prog-fill" style="width:${prog}%;background:${progColor}"></div>
+    </div>
+    ${defTag}
+  </div>`;
+}
+
+function chartHTML(data, color, label, unit) {
+  const last = data[data.length-1];
+  const display = last != null
+    ? (unit==="%"
+        ? last.toFixed(0)
+        : Number.isInteger(last) ? last : last.toFixed(1))
+    : "—";
+  return `
+  <div class="chart-box">
+    <div class="chart-label">${label}</div>
+    <div class="chart-value" style="color:${color}">${display}${unit}</div>
+    ${sparkline(data, color)}
+  </div>`;
+}
+
+function logColor(type) {
+  return type==="defect"?"#EF4444":type==="pass"?"#22C55E":type==="system"?"#F59E0B":"#94A3B8";
+}
+
+// ── MAIN RENDER ────────────────────────────────────────────────────
+function render() {
+  const good      = state.totalProd - state.totalDef;
+  const defRate   = state.totalProd > 0
+    ? ((state.totalDef/state.totalProd)*100).toFixed(1) : "0.0";
+  const isRunning = state.status === S.RUNNING;
+  const isFaulted = state.status === S.FAULTED;
+  const now       = new Date().toLocaleTimeString();
+
+  const faultBanner = isFaulted && state.fault ? `
+    <div class="fault-banner fault-pulse fadein">
+      <div>
+        <div style="color:#EF4444;font-weight:700;font-size:14px">⚠ MACHINE FAULTED — ${state.fault.stage}</div>
+        <div style="color:#FCA5A5;font-size:12px;margin-top:3px">
+          Defect: ${state.fault.reason}. Inspect and acknowledge to resume.
+        </div>
+      </div>
+      <button class="ack-btn" onclick="handleAck()">ACKNOWLEDGE</button>
+    </div>` : "";
+
+  const logRows = state.log.length === 0
+    ? `<div style="color:#334155;font-size:11px;font-family:'Courier New',monospace;padding:6px 0">No events. Press START to begin production.</div>`
+    : state.log.map(e => `
+        <div class="log-row">
+          <span style="color:#475569;flex-shrink:0">${e.time}</span>
+          <span style="color:${logColor(e.type)}">${e.msg}</span>
+        </div>`).join("");
+
+  document.getElementById("app").innerHTML = `
+  <!-- HEADER -->
+  <div class="flex items-center justify-between flex-wrap" style="margin-bottom:18px;gap:10px">
+    <div class="flex items-center gap-10">
+      <div style="width:38px;height:38px;border-radius:9px;flex-shrink:0;
+        background:linear-gradient(135deg,#3B82F6,#8B5CF6);
+        display:flex;align-items:center;justify-content:center;font-size:22px">🖊</div>
+      <div>
+        <div style="font-weight:800;font-size:18px;letter-spacing:-.5px">MarkerLine v1.0</div>
+        <div style="color:#475569;font-size:10px;letter-spacing:1px">INK MARKER PRODUCTION — HMI CONTROL PANEL</div>
+      </div>
+    </div>
+    <div class="flex items-center gap-12">
+      ${badgeHTML(state.status)}
+      <span style="color:#334155;font-size:12px;font-family:monospace">${now}</span>
+    </div>
+  </div>
+
+  <!-- FAULT BANNER -->
+  ${faultBanner}
+
+  <!-- STAGE CARDS -->
+  <div class="stages">
+    ${STAGES.map((st,i) => stageCardHTML(st,i)).join("")}
+  </div>
+
+  <!-- MAIN GRID -->
+  <div class="grid3">
+
+    <!-- KPIs -->
+    <div class="panel">
+      <div class="label-sm">Production KPIs</div>
+      <div class="kpi-row"><span class="kpi-label">Total Produced</span>   <span class="kpi-val" style="color:#F1F5F9">${state.totalProd}</span></div>
+      <div class="kpi-row"><span class="kpi-label">Good Parts</span>       <span class="kpi-val" style="color:#22C55E">${good}</span></div>
+      <div class="kpi-row"><span class="kpi-label">Defective</span>        <span class="kpi-val" style="color:#EF4444">${state.totalDef}</span></div>
+      <div class="kpi-row"><span class="kpi-label">Defect Rate</span>      <span class="kpi-val" style="color:${state.totalDef>0?'#F59E0B':'#22C55E'}">${defRate}%</span></div>
+      <div class="kpi-row"><span class="kpi-label">Current Product #</span><span class="kpi-val" style="color:#60A5FA">${state.curProd||"—"}</span></div>
+    </div>
+
+    <!-- Charts col 1 -->
+    <div class="flex flex-col gap-10">
+      ${chartHTML(state.tempH,    "#F59E0B", "Temperature",  "°C")}
+      ${chartHTML(state.defRateH, "#EF4444", "Defect Rate",  "%")}
+    </div>
+
+    <!-- Charts col 2 + controls -->
+    <div class="flex flex-col gap-10">
+      ${chartHTML(state.throughH, "#22C55E", "Total Throughput", "")}
+      <div class="panel">
+        <div class="label-sm">Machine Controls</div>
+        <div class="flex flex-col gap-8" style="gap:8px">
+          <button class="btn-start" ${isRunning?"disabled":""} onclick="handleStart()">▶ START</button>
+          <button class="btn-stop"  ${!isRunning?"disabled":""} onclick="handleStop()">■ STOP</button>
+          <button class="btn-reset" onclick="handleReset()">↺ RESET</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- EVENT LOG -->
+  <div class="panel">
+    <div class="flex justify-between items-center" style="margin-bottom:8px">
+      <span class="label-sm" style="margin-bottom:0">Event Log</span>
+      <span style="color:#64748B;font-size:10px;font-family:monospace">${state.log.length} entries</span>
+    </div>
+    <div class="log-box">${logRows}</div>
+  </div>
+
+  <!-- FOOTER -->
+  <div class="flex justify-between flex-wrap" style="margin-top:12px;gap:4px;color:#1E293B;font-size:10px;font-family:monospace">
+    <span>MarkerLine HMI v1.0 — SRH Advanced Programming Project © 2026</span>
+    <span>Backend: Python · DB: InfluxDB · Dashboard: Grafana</span>
+  </div>`;
+}
+
+// ── CLOCK TICK ─────────────────────────────────────────────────────
+setInterval(() => {
+  const el = document.querySelector('.badge + span');
+  if (el) el.textContent = new Date().toLocaleTimeString();
+  // also re-render header clock without full re-render
+  // full render handles it anyway during production
+}, 1000);
+
+// ── BOOT ───────────────────────────────────────────────────────────
+render();
+</script>
+</body>
+</html>
